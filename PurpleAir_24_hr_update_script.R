@@ -10,8 +10,8 @@ library(DBI)
 library(odbc)
 library(PurpleAir)
 
-# 1. Connect to server
-Purpleair_api_key <- Sys.getenv("PURPLE_AIR_API_KEY") #The environment variable needs to be exactly PURPLE_AIR_API_KEY to match the arguments of the get_sensors_data() function used in Step 3. The code will most assuredly fail if this is not the case!
+
+# 1. Connect to serverPurpleair_api_key <- Sys.getenv("PURPLE_AIR_API_KEY") #The environment variable needs to be exactly PURPLE_AIR_API_KEY to match the arguments of the get_sensors_data() function used in Step 3. The code will most assuredly fail if this is not the case!
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script began executing.\n")
 
 con = dbConnect(
@@ -42,6 +42,8 @@ cat(
 ### 3.Fetch Live API metadata Timestamps and compare to metadata timestamps in database
 
 api_sensors_all <- get_sensors_data(x=as.integer(sensoridsvec), fields = c("last_seen"))
+updated_sensors<-c()
+sensors_pulled_log<-c()
 
 for (i in sensoridsvec) {
   query1 <- dbGetQuery(con, "SELECT last_seen FROM Purpleair_sensor_information WHERE sensor_index = ?", params = list(i))
@@ -59,26 +61,26 @@ for (i in sensoridsvec) {
       
       query2 <- "UPDATE Purpleair_sensor_information SET last_seen = ? WHERE sensor_index = ?"
       
-      dbExecute(con, query2, params = list(as.character(api_last_seen), i))}
+      dbExecute(con, query2, params = list(as.character(api_last_seen), i))
+      
+      updated_sensors <- c(updated_sensors, i) 
+      sensors_pulled_log <- c(sensors_pulled_log, as.character(i))}}
       
     if (db_last_seen >= date_threshold){
       
       query3 <- "UPDATE Purpleair_sensor_information SET sensor_activity_status= 'Active' WHERE sensor_index = ?"
       
       dbExecute(con, query3, params=list(i))
-      
-      updated_sensors <- c(updated_sensors, i) 
-      sensors_pulled_log <- c(sensors_pulled_log, as.character(i))}
     
     if (db_last_seen < date_threshold){
       
       query4 <- "UPDATE Purpleair_sensor_information SET sensor_activity_status= 'Inactive' WHERE sensor_index = ?"
+      
       dbExecute(con, query4, params=list(i))
       
-      updated_sensors <- c(updated_sensors, i) 
       } #Covers the case in which a sensor that was previously active stops reporting data for more than 30 days, to avoid pulling historical data for such sensors
       
-    }
+    } 
   }
 
 cat(
@@ -167,7 +169,6 @@ if (length(updated_sensors) > 0) {
     mutate(time_stamp=ymd_hms(time_stamp, tz="UTC"))%>%
     distinct(sensor_index, time_stamp, .keep_all=TRUE)
     
-# selects primary keys from update_clean_with_pull_id that aren't already in the database 
     
     if (nrow(update_clean_with_pull_id) > 0){
       dbWriteTable(conn=con,
@@ -196,4 +197,6 @@ if (length(updated_sensors) > 0) {
   dbDisconnect(con)
   cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
     
+b<-dbGetQuery(con, "SELECT * FROM Purpleair_trigger_pulls")
+c<-dbGetQuery(con, "SELECT MAX(time_stamp) AS Most_recent_time FROM Purpleair_air_history")
 
