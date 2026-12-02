@@ -290,3 +290,7 @@ cat(
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
 
+Sys.setenv(LUC_CLEAR_AIRGRADIENT_API_KEY="3dee03db-d2a7-443c-b8ba-85d2e7ebd8b1")
+
+
+

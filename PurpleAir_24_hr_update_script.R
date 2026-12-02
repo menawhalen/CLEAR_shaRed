@@ -199,4 +199,9 @@ if (length(updated_sensors) > 0) {
     
 b<-dbGetQuery(con, "SELECT * FROM Purpleair_trigger_pulls")
 c<-dbGetQuery(con, "SELECT MAX(time_stamp) AS Most_recent_time FROM Purpleair_air_history")
+c$Most_recent_time
+d<-dbGetQuery(con, "SELECT * FROM Purpleair_sensor_information")
+d
+
+
 

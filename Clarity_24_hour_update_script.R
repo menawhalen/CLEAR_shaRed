@@ -60,7 +60,7 @@ if (length(sensoridsvec) > 0) {
    FROM Clarity_air_history"
   )$latest_time
   
-  latest_time <- format(
+  latest_time_formatted <- format(
     as.POSIXct(latest_time, tz = "UTC"),
     "%Y-%m-%dT%H:%M:%S"
   )
@@ -79,7 +79,7 @@ if (length(sensoridsvec) > 0) {
   
   where <- URLencode(
     paste0(
-      "time > '", latest_time,
+      "time > '", latest_time_formatted,
       "' AND time <= '", current_time,
       "' AND ", 
       sensor_filter
@@ -135,9 +135,11 @@ if (length(sensoridsvec) > 0) {
   txt <- content(response, as = "text", encoding = "UTF-8")
   cat(txt)
   
+  colnames(New_historical_data)
+  
   New_historical_data$time <- as.POSIXct(
     New_historical_data$time,
-    format = "%Y-%m-%dT%H:%M:%OS",
+    format = "%Y-%m-%d %H:%M:%S",
     tz = "UTC"
   ) }
 
@@ -211,7 +213,7 @@ clarity_sensor_information<-dbGetQuery(con, "SELECT * FROM Clarity_sensor_inform
 clarity_sensor_information<-clarity_sensor_information%>%
 arrange(datasourceid)
 
-clarity_air_history<-dbGetQuery(con, "SELECT datasourceid, time FROM Clarity_air_history")
+clarity_air_history<-dbGetQuery(con, "SELECT datasourceid, time FROM Clarity_air_history WHERE time >= ?", params=list(latest_time))
 
 current_last_seen_times<-clarity_air_history%>%
   group_by(datasourceid)%>%
@@ -247,4 +249,11 @@ for (i in clarity_sensor_information$datasourceid) {
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
 
+a<-dbGetQuery(con, "SELECT * FROM Clarity_sensor_information")
+b<-dbGetQuery(con, "SELECT * FROM Clarity_trigger_pulls")
+dbExecute(con, "DELETE FROM Clarity_trigger_pulls WHERE pull_id = 15")
+dbExecute(con, "DELETE FROM Clarity_air_history WHERE pull_id = 15")
+
+c<-dbGetQuery(con, "SELECT MAX(time) AS Most_recent_timestamp FROM Clarity_air_history")
+c$Most_recent_timestamp
 

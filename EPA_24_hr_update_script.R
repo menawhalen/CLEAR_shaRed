@@ -61,7 +61,6 @@ if (length(site_names_vec) > 0) {
     "%Y-%m-%dT%H",
     tz = "UTC"
   )
-}
 
 EPA_data<-get_airnow_monitors(box=c(-87.94009, 41.64458, -87.52509, 42.02295), 
                                         parameters=c("pm25", "ozone", "pm10"), 
@@ -86,7 +85,9 @@ EPA_data$category_number=ifelse(EPA_data$category_number==-999, NA, EPA_data$cat
 
 
 EPA_historical_readings<-EPA_data%>%
-  select(site_name, datetime_observed, parameter, unit, raw_concentration, value, aqi, category_number)
+  select(site_name, datetime_observed, parameter, unit, raw_concentration, value, aqi, category_number)%>%
+  filter(site_name %in% site_names_vec)
+}
 
 
 site_names_pulled_log<-c()
@@ -156,15 +157,12 @@ EPA_sensor_information<-dbGetQuery(con, "SELECT * FROM EPA_sensor_information")
 EPA_sensor_information<-EPA_sensor_information%>%
 arrange(site_name) 
 
-EPA_air_history<-dbGetQuery(con, "SELECT site_name, datetime_observed, parameter FROM EPA_air_history")
+EPA_air_history<-dbGetQuery(con, "SELECT site_name, datetime_observed, parameter FROM EPA_air_history WHERE datetime_observed >= ?", params=list(latest_time))
 
 current_last_seen_times<-EPA_air_history%>%
   group_by(site_name)%>%
   summarize(most_recent_timestamp=max(datetime_observed))%>%
   arrange(site_name) #The site_names column is arranged in alphabetical order in both the sensor_information table and the current_last_seen_times table to ensure that indexing matches for metadata updates
-
-unique(current_last_seen_times$site_name)
-EPA_sensor_information$site_name
 
 for (i in EPA_sensor_information$site_name) {
   query1 <- dbGetQuery(con, "SELECT last_seen FROM EPA_sensor_information WHERE site_name = ?", params = list(i)) #extracts the currently documented last_seen timestamp for each sensor and assigns it as db_last_seen
@@ -193,4 +191,7 @@ for (i in EPA_sensor_information$site_name) {
 
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
+
+a<-dbGetQuery(con, "SELECT * FROM EPA_trigger_pulls")
+b<-dbGetQuery(con, "SELECT * FROM EPA_sensor_information")
 
