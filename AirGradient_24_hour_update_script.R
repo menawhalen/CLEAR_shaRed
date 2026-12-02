@@ -251,7 +251,7 @@ Airgradient_sensor_information<-dbGetQuery(con, "SELECT * FROM Airgradient_senso
 Airgradient_sensor_information<-Airgradient_sensor_information%>%
 arrange(locationID)
 
-Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history")
+Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history WHERE time_stamp >= ?", params=list(chunk_start))
 
 current_last_seen_times<-Airgradient_air_history%>%
   group_by(locationID)%>%
