@@ -143,7 +143,6 @@ for (i in sensoridsvec) {
         " with status ", status_code(response)
       )
       
-      # Iteratively move to and download the next chunk of 50000 observations until no more historical data remains
       chunk_start <- chunk_end
       next
     }
@@ -251,7 +250,7 @@ Airgradient_sensor_information<-dbGetQuery(con, "SELECT * FROM Airgradient_senso
 Airgradient_sensor_information<-Airgradient_sensor_information%>%
 arrange(locationID)
 
-Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history WHERE time_stamp >= ?", params=list(chunk_start))
+Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history WHERE timestamp >= ?", params=list(chunk_start))
 
 current_last_seen_times<-Airgradient_air_history%>%
   group_by(locationID)%>%
@@ -261,6 +260,7 @@ current_last_seen_times<-Airgradient_air_history%>%
 for (i in Airgradient_sensor_information$locationID) {
   query1 <- dbGetQuery(con, "SELECT last_seen FROM Airgradient_sensor_information WHERE locationID = ?", params = list(i)) #extracts the currently documented last_seen timestamp for each sensor and assigns it as db_last_seen
   db_last_seen <- if(nrow(query1) > 0) query1$last_seen else NA
+  
   api_row <- current_last_seen_times %>% 
     filter(locationID == i)%>%
     select(most_recent_timestamp)
@@ -289,8 +289,3 @@ cat(
 
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
-
-Sys.setenv(LUC_CLEAR_AIRGRADIENT_API_KEY="3dee03db-d2a7-443c-b8ba-85d2e7ebd8b1")
-
-
-
