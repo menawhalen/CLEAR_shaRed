@@ -6,7 +6,7 @@ library(jsonlite)
 library(lubridate)
 library(DBI)
 library(odbc)
-
+library(airnow)
 
 #1) Connect to server 
 
@@ -71,7 +71,7 @@ EPA_data<-get_airnow_monitors(box=c(-87.94009, 41.64458, -87.52509, 42.02295),
                                         verbose=TRUE,
                                         raw_concentrations=TRUE,
                                         clean_names=TRUE,
-                                        api_key = get_airnow_key())
+                                        api_key = get_airnow_key()) #This requires the user to generate their own (free) API key on the AirNow API website, as documented on the Confluence
 
 cat(
   format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -186,6 +186,11 @@ for (i in EPA_sensor_information$site_name) {
     
   }
 }
+
+cat(
+  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+  "- Updated sensor metadata\n"
+)
 
 #8. Disconnect cleanly
 
