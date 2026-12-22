@@ -45,60 +45,17 @@ cat(
 
 #Wrap historical steps in an IF block to prevent errors if 0 sensors need updates (this would never happen in practice, but just to be thorough and account for edge cases)
 
-latest_time <- DBI::dbGetQuery(
-  con,
-  "SELECT MAX(timestamp) AS latest_time
-   FROM Airgradient_air_history"
-)$latest_time
-
-latest_time <- format(
-  as.POSIXct(latest_time, tz = "UTC") +1,
-  "%Y-%m-%dT%H:%M:%S"
-)
-
-current_time <- format(
-  Sys.time(),
-  "%Y-%m-%dT%H:%M:%S",
-  tz = "UTC"
-)
 
 all_data <- list()
-
-for (i in sensoridsvec){
-  url <- paste0("https://api.airgradient.com/public/api/v1/locations/", i, "/measures/past")
-  
-  response <- GET(
-    url,
-    query = list(
-      token = Sys.getenv("LUC_CLEAR_AIRGRADIENT_API_KEY"),
-      from = latest_time,
-      to   = current_time)
-  )
-  
-  if (status_code(response) != 200) {
-    warning("Request failed for sensor ", i, " with status ", status_code(response))
-    next
-  }
-  
-  json_text <- content(response, as = "text", encoding = "UTF-8")
-  df <- fromJSON(json_text, flatten = TRUE)
-  
-  df$location_id <- i
-  
-  all_data[[i]] <- df
-}
-
-final_df <- bind_rows(all_data)
-
-all_data <- list()
-
+latest_time<-dbGetQuery(con, "SELECT MAX(timestamp) AS Most_recent_timestamp FROM Airgradient_air_history")$Most_recent_timestamp+minutes(1)
 for (i in sensoridsvec) {
-  
+class()
   # Start at the latest timestamp currently in the database
-  chunk_start <- as.POSIXct(latest_time, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
-  
+  chunk_start <- as.POSIXct(latest_time$Most_recent_timestamp, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+  chunk_start_fixed <- chunk_start
+
   # End at the current system time
-  final_end <- as.POSIXct(current_time, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+  final_end <- as.POSIXct(Sys.time(), format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
   
   while (chunk_start < final_end) {
     
@@ -168,7 +125,13 @@ for (i in sensoridsvec) {
     chunk_start <- chunk_end
   }
 }
-  final_df <- bind_rows(all_data)
+final_df <- bind_rows(all_data)
+
+
+cat(
+  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+  "- Retrieved new historical data\n"
+)
 
 New_airgradient_historical_data<-final_df%>%
 select(locationID, locationName, timestamp, pm01, pm01_corrected, pm02, pm02_corrected, pm10, pm10_corrected, atmp, atmp_corrected, rhum, rhum_corrected, rco2, rco2_corrected, tvoc)
@@ -250,7 +213,7 @@ Airgradient_sensor_information<-dbGetQuery(con, "SELECT * FROM Airgradient_senso
 Airgradient_sensor_information<-Airgradient_sensor_information%>%
 arrange(locationID)
 
-Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history WHERE timestamp >= ?", params=list(chunk_start))
+Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history WHERE timestamp >= ?", params=list(chunk_start_fixed))
 
 current_last_seen_times<-Airgradient_air_history%>%
   group_by(locationID)%>%
@@ -289,3 +252,5 @@ cat(
 
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
+
+
