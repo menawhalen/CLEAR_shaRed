@@ -31,8 +31,6 @@ cat(
   "- Connected to database\n"
 )
 
-Sys.getenv("DB_USERNAME")
-Sys.getenv("DB_PASSWORD")
 
 ### 2. Fetch Database Active Sensors
 Clarity_active_sensors <- dbGetQuery(con, "SELECT datasourceid, last_seen FROM Clarity_sensor_information WHERE sensor_activity_status= 'Active'")
@@ -50,11 +48,13 @@ cat(
 
 
 ### 4. Fetch and Process Historical Data from the most recent time in the database until the current system time
-
+latest_time_formatted
+current_time
 
 if (length(sensoridsvec) > 0) { 
   
-  latest_time <- DBI::dbGetQuery(
+
+  latest_time <- dbGetQuery(
     con,
    "SELECT MAX(time) AS latest_time
    FROM Clarity_air_history"
@@ -87,7 +87,7 @@ if (length(sensoridsvec) > 0) {
     reserved = TRUE
   )
   
-  limit <- 50000
+  limit <- 10000
   offset <- 0
   all_data <- list()
   
@@ -139,7 +139,7 @@ if (length(sensoridsvec) > 0) {
   
   New_historical_data$time <- as.POSIXct(
     New_historical_data$time,
-    format = "%Y-%m-%d %H:%M:%S",
+    format = "%Y-%m-%dT%H:%M:%S",
     tz = "UTC"
   ) }
 
@@ -244,16 +244,12 @@ for (i in clarity_sensor_information$datasourceid) {
   }
 }
 
+cat(
+  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+  "- Updated sensor metadata\n"
+)
+
 #8. Disconnect cleanly
 
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
-
-a<-dbGetQuery(con, "SELECT * FROM Clarity_sensor_information")
-b<-dbGetQuery(con, "SELECT * FROM Clarity_trigger_pulls")
-dbExecute(con, "DELETE FROM Clarity_trigger_pulls WHERE pull_id = 15")
-dbExecute(con, "DELETE FROM Clarity_air_history WHERE pull_id = 15")
-
-c<-dbGetQuery(con, "SELECT MAX(time) AS Most_recent_timestamp FROM Clarity_air_history")
-c$Most_recent_timestamp
-
