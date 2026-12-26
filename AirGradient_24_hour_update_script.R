@@ -49,9 +49,8 @@ cat(
 all_data <- list()
 latest_time<-dbGetQuery(con, "SELECT MAX(timestamp) AS Most_recent_timestamp FROM Airgradient_air_history")$Most_recent_timestamp+minutes(1)
 for (i in sensoridsvec) {
-class()
   # Start at the latest timestamp currently in the database
-  chunk_start <- as.POSIXct(latest_time$Most_recent_timestamp, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+  chunk_start <- as.POSIXct(latest_time, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
   chunk_start_fixed <- chunk_start
 
   # End at the current system time
