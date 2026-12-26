@@ -159,7 +159,7 @@ arrange(site_name)
 
 EPA_air_history<-dbGetQuery(con, "SELECT site_name, datetime_observed, parameter FROM EPA_air_history WHERE datetime_observed >= ?", params=list(latest_time))
 
-current_last_seen_times<-EPA_air_history%>%
+current_last_seen_times<-EPA_historical_readings%>%
   group_by(site_name)%>%
   summarize(most_recent_timestamp=max(datetime_observed))%>%
   arrange(site_name) #The site_names column is arranged in alphabetical order in both the sensor_information table and the current_last_seen_times table to ensure that indexing matches for metadata updates
@@ -196,7 +196,5 @@ cat(
 
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
-
-a<-dbGetQuery(con, "SELECT * FROM EPA_trigger_pulls")
-b<-dbGetQuery(con, "SELECT * FROM EPA_sensor_information")
+ 
 

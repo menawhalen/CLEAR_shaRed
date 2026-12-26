@@ -213,9 +213,7 @@ Airgradient_sensor_information<-dbGetQuery(con, "SELECT * FROM Airgradient_senso
 Airgradient_sensor_information<-Airgradient_sensor_information%>%
 arrange(locationID)
 
-Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history WHERE timestamp >= ?", params=list(chunk_start_fixed))
-
-current_last_seen_times<-Airgradient_air_history%>%
+current_last_seen_times<-New_airgradient_historical_data%>%
   group_by(locationID)%>%
   summarize(most_recent_timestamp=max(timestamp))%>%
   arrange(locationID) #The locationID column is arranged in alphabetical order in both the sensor_information table and the current_last_seen_times table to ensure that indexing matches for metadata updates

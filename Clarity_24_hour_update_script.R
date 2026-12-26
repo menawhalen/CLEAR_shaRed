@@ -48,8 +48,7 @@ cat(
 
 
 ### 4. Fetch and Process Historical Data from the most recent time in the database until the current system time
-latest_time_formatted
-current_time
+
 
 if (length(sensoridsvec) > 0) { 
   
@@ -213,9 +212,7 @@ clarity_sensor_information<-dbGetQuery(con, "SELECT * FROM Clarity_sensor_inform
 clarity_sensor_information<-clarity_sensor_information%>%
 arrange(datasourceid)
 
-clarity_air_history<-dbGetQuery(con, "SELECT datasourceid, time FROM Clarity_air_history WHERE time >= ?", params=list(latest_time))
-
-current_last_seen_times<-clarity_air_history%>%
+current_last_seen_times<-New_historical_data%>%
   group_by(datasourceid)%>%
   summarize(most_recent_timestamp=max(time))%>%
   arrange(datasourceid)
