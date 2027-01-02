@@ -210,6 +210,7 @@ if(nrow(update_clean_with_pull_id) > 0){
 clarity_sensor_information<-dbGetQuery(con, "SELECT * FROM Clarity_sensor_information")
 
 clarity_sensor_information<-clarity_sensor_information%>%
+filter(datasourceid %in% New_historical_data$datasourceid)%>%
 arrange(datasourceid)
 
 current_last_seen_times<-New_historical_data%>%

@@ -191,7 +191,4 @@ if (length(updated_sensors) > 0) {
   ###6. Disconnect cleanly
   dbDisconnect(con)
   cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
-    
-
-
 

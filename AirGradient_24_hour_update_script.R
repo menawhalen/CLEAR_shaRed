@@ -45,16 +45,61 @@ cat(
 
 #Wrap historical steps in an IF block to prevent errors if 0 sensors need updates (this would never happen in practice, but just to be thorough and account for edge cases)
 
+latest_time <- DBI::dbGetQuery(
+  con,
+  "SELECT MAX(timestamp) AS latest_time
+   FROM Airgradient_air_history"
+)$latest_time
+
+latest_time <- format(
+  as.POSIXct(latest_time, tz = "UTC") +1,
+  "%Y-%m-%dT%H:%M:%S"
+)
+
+current_time <- format(
+  Sys.time(),
+  "%Y-%m-%dT%H:%M:%S",
+  tz = "UTC"
+)
 
 all_data <- list()
-latest_time<-dbGetQuery(con, "SELECT MAX(timestamp) AS Most_recent_timestamp FROM Airgradient_air_history")$Most_recent_timestamp+minutes(1)
+
+for (i in sensoridsvec){
+  url <- paste0("https://api.airgradient.com/public/api/v1/locations/", i, "/measures/past")
+  
+  response <- GET(
+    url,
+    query = list(
+      token = Sys.getenv("LUC_CLEAR_AIRGRADIENT_API_KEY"),
+      from = latest_time,
+      to   = current_time)
+  )
+  
+  if (status_code(response) != 200) {
+    warning("Request failed for sensor ", i, " with status ", status_code(response))
+    next
+  }
+  
+  json_text <- content(response, as = "text", encoding = "UTF-8")
+  df <- fromJSON(json_text, flatten = TRUE)
+  
+  df$location_id <- i
+  
+  all_data[[i]] <- df
+}
+
+final_df <- bind_rows(all_data)
+
+all_data <- list()
+
 for (i in sensoridsvec) {
+  
   # Start at the latest timestamp currently in the database
   chunk_start <- as.POSIXct(latest_time, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
-  chunk_start_fixed <- chunk_start
-
+  chunk_start_fixed<-chunk_start
+  
   # End at the current system time
-  final_end <- as.POSIXct(Sys.time(), format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+  final_end <- as.POSIXct(current_time, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
   
   while (chunk_start < final_end) {
     
@@ -99,6 +144,7 @@ for (i in sensoridsvec) {
         " with status ", status_code(response)
       )
       
+      # Iteratively move to and download the next week of observations until no more historical data remains
       chunk_start <- chunk_end
       next
     }
@@ -124,13 +170,7 @@ for (i in sensoridsvec) {
     chunk_start <- chunk_end
   }
 }
-final_df <- bind_rows(all_data)
-
-
-cat(
-  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-  "- Retrieved new historical data\n"
-)
+  final_df <- bind_rows(all_data)
 
 New_airgradient_historical_data<-final_df%>%
 select(locationID, locationName, timestamp, pm01, pm01_corrected, pm02, pm02_corrected, pm10, pm10_corrected, atmp, atmp_corrected, rhum, rhum_corrected, rco2, rco2_corrected, tvoc)
@@ -210,9 +250,10 @@ cat(
 Airgradient_sensor_information<-dbGetQuery(con, "SELECT * FROM Airgradient_sensor_information")
 
 Airgradient_sensor_information<-Airgradient_sensor_information%>%
+filter(locationID %in% New_airgradient_historical_data$locationID)%>%
 arrange(locationID)
 
-current_last_seen_times<-New_airgradient_historical_data%>%
+current_last_seen_times<-Airgradient_air_history%>%
   group_by(locationID)%>%
   summarize(most_recent_timestamp=max(timestamp))%>%
   arrange(locationID) #The locationID column is arranged in alphabetical order in both the sensor_information table and the current_last_seen_times table to ensure that indexing matches for metadata updates
@@ -220,7 +261,6 @@ current_last_seen_times<-New_airgradient_historical_data%>%
 for (i in Airgradient_sensor_information$locationID) {
   query1 <- dbGetQuery(con, "SELECT last_seen FROM Airgradient_sensor_information WHERE locationID = ?", params = list(i)) #extracts the currently documented last_seen timestamp for each sensor and assigns it as db_last_seen
   db_last_seen <- if(nrow(query1) > 0) query1$last_seen else NA
-  
   api_row <- current_last_seen_times %>% 
     filter(locationID == i)%>%
     select(most_recent_timestamp)
@@ -249,5 +289,6 @@ cat(
 
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
+
 
 

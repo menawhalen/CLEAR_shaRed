@@ -155,6 +155,7 @@ if(nrow(update_clean_with_pull_id) > 0){
 EPA_sensor_information<-dbGetQuery(con, "SELECT * FROM EPA_sensor_information")
 
 EPA_sensor_information<-EPA_sensor_information%>%
+filter(site_name %in% EPA_historical_readings$site_name)%>%
 arrange(site_name) 
 
 EPA_air_history<-dbGetQuery(con, "SELECT site_name, datetime_observed, parameter FROM EPA_air_history WHERE datetime_observed >= ?", params=list(latest_time))
@@ -171,6 +172,8 @@ for (i in EPA_sensor_information$site_name) {
   api_row <- current_last_seen_times %>% 
     filter(site_name == i)%>%
     select(most_recent_timestamp)
+  
+  class(current_last_seen_times$most_recent_timestamp)
   
   if (nrow(api_row) > 0) {
     api_last_seen <- api_row$most_recent_timestamp} #assigns the current last_seen times for each sensor based on the updated air_history table
@@ -198,3 +201,5 @@ dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
  
 
+a<-dbGetQuery(con, "SELECT * FROM EPA_trigger_pulls")
+b<-dbGetQuery(con, "SELECT * FROM EPA_sensor_information")
