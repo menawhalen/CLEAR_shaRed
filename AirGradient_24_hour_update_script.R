@@ -8,7 +8,7 @@ library(DBI)
 library(odbc)
 library(PurpleAir)
 
-# 1. Connect to server
+# 1. Connect to server 
 
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script began executing.\n")
 
@@ -43,7 +43,7 @@ cat(
 
 ### 4. Fetch and Process Historical Data from the most recent time in the database until the current system time
 
-#Wrap historical steps in an IF block to prevent errors if 0 sensors need updates
+#Wrap historical steps in an IF block to prevent errors if 0 sensors need updates (this would never happen in practice, but just to be thorough and account for edge cases)
 
 latest_time <- DBI::dbGetQuery(
   con,
@@ -96,6 +96,7 @@ for (i in sensoridsvec) {
   
   # Start at the latest timestamp currently in the database
   chunk_start <- as.POSIXct(latest_time, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+  chunk_start_fixed<-chunk_start
   
   # End at the current system time
   final_end <- as.POSIXct(current_time, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
@@ -143,7 +144,7 @@ for (i in sensoridsvec) {
         " with status ", status_code(response)
       )
       
-      # Move to the next chunk
+      # Iteratively move to and download the next week of observations until no more historical data remains
       chunk_start <- chunk_end
       next
     }
@@ -186,18 +187,76 @@ cat(
 
 
 sensors_pulled_log<-c()
-for (i in sensoridsvec) {
-  sensors_pulled_log <- c(sensors_pulled_log, as.character(i)) 
-  sensor_list_string <- paste(sensors_pulled_log, collapse = ", ")}
+for (i in unique(New_airgradient_historical_data$locationID)){
+  if(i %in% sensoridsvec){
+    sensors_pulled_log <- c(sensors_pulled_log, as.character(i)) 
+    sensor_list_string <- paste(sensors_pulled_log, collapse = ", ")}
+}
 
-#5. Updating sensor metadata with new last_seen timestamps based on the updated air_history table
+
+#5. Update trigger_pulls table 
+
+trigger_log_df <- data.frame(
+  pull_timestamp    = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+  rows_inserted     = as.integer(nrow(New_airgradient_historical_data)),
+  sensors_processed = sensor_list_string,
+  stringsAsFactors  = FALSE
+)
+
+dbWriteTable(conn=con, name='Airgradient_trigger_pulls', value=trigger_log_df, append=TRUE, row.names=FALSE)
+
+cat(
+  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+  "- Appended historical pull metadata to trigger_pulls table\n"
+)
+
+New_pull_id<-dbGetQuery(con, "SELECT TOP 1 pull_id FROM Airgradient_trigger_pulls ORDER BY pull_id DESC")
+
+New_pull_id_integer<-as.numeric(New_pull_id$pull_id[1])
+
+update_clean_with_pull_id<-New_airgradient_historical_data%>%
+  mutate(pull_id=New_pull_id_integer)%>%
+  distinct(locationID, timestamp, .keep_all=TRUE)
+
+#6. Append historical data to air_history table
+
+if (nrow(update_clean_with_pull_id) > 0){
+  dbWriteTable(conn=con,
+               name='Airgradient_air_history',
+               value=update_clean_with_pull_id,
+               append=TRUE,
+               overwrite=FALSE,
+               row.names=FALSE)
+
+cat(
+  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+  "- Successfully appended",
+  nrow(update_clean_with_pull_id),
+  "new historical observations\n"
+)
+
+} else {
+  
+  cat(
+    format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+    "- No new observations to append.\n"
+  )
+  
+}
+
+#7. Updating sensor metadata with new last_seen timestamps based on the updated air_history table
+#Unlike the Purpleair update script, this script and the Clarity update script updates the metadata AFTER updating the historical data, because the last_seen field is not native to the AirGradient or Clarity APIs. 
 
 Airgradient_sensor_information<-dbGetQuery(con, "SELECT * FROM Airgradient_sensor_information")
-Airgradient_air_history<-dbGetQuery(con, "SELECT locationID, timestamp FROM Airgradient_air_history")
+
+Airgradient_sensor_information<-Airgradient_sensor_information%>%
+filter(locationID %in% New_airgradient_historical_data$locationID)%>%
+arrange(locationID)
 
 current_last_seen_times<-Airgradient_air_history%>%
   group_by(locationID)%>%
-  summarize(most_recent_timestamp=max(timestamp))
+  summarize(most_recent_timestamp=max(timestamp))%>%
+  arrange(locationID) #The locationID column is arranged in alphabetical order in both the sensor_information table and the current_last_seen_times table to ensure that indexing matches for metadata updates
 
 for (i in Airgradient_sensor_information$locationID) {
   query1 <- dbGetQuery(con, "SELECT last_seen FROM Airgradient_sensor_information WHERE locationID = ?", params = list(i)) #extracts the currently documented last_seen timestamp for each sensor and assigns it as db_last_seen
@@ -226,59 +285,10 @@ cat(
   "- Updated sensor metadata\n"
 )
 
-#6. Update trigger_pulls table 
-
-trigger_log_df <- data.frame(
-  pull_timestamp    = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-  rows_inserted     = as.integer(nrow(New_airgradient_historical_data)),
-  sensors_processed = sensor_list_string,
-  stringsAsFactors  = FALSE
-)
-
-dbWriteTable(conn=con, name='Airgradient_trigger_pulls', value=trigger_log_df, append=TRUE, row.names=FALSE)
-
-cat(
-  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-  "- Appended historical pull metadata to trigger_pulls table\n"
-)
-
-New_pull_id<-dbGetQuery(con, "SELECT TOP 1 pull_id FROM Airgradient_trigger_pulls ORDER BY pull_id DESC")
-
-New_pull_id_integer<-as.numeric(New_pull_id$pull_id[1])
-
-update_clean_with_pull_id<-New_airgradient_historical_data%>%
-  mutate(pull_id=New_pull_id_integer)%>%
-  distinct(locationID, timestamp, .keep_all=TRUE)
-
-
-if (nrow(update_clean_with_pull_id) > 0){
-  dbWriteTable(conn=con,
-               name='Airgradient_air_history',
-               value=update_clean_with_pull_id,
-               append=TRUE,
-               overwrite=FALSE,
-               row.names=FALSE)
-
-cat(
-  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-  "- Successfully appended",
-  nrow(update_clean_with_pull_id),
-  "new historical observations\n"
-)
-
-} else {
-  
-  cat(
-    format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-    "- No new observations to append.\n"
-  )
-  
-} 
-
-#7. Disconnect cleanly
+#8. Disconnect cleanly
 
 dbDisconnect(con)
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
 
-Sys.setenv("PURPLE_AIR_API_KEY"="F38F115A-78CA-11EE-A8AF-42010A80000A")
-Sys.setenv("LUC_CLEAR_AIRGRADIENT_API_KEY"="3dee03db-d2a7-443c-b8ba-85d2e7ebd8b1")
+
+

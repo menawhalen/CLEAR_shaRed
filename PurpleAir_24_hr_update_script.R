@@ -10,6 +10,7 @@ library(DBI)
 library(odbc)
 library(PurpleAir)
 
+
 # 1. Connect to server
 Purpleair_api_key <- Sys.getenv("PURPLE_AIR_API_KEY") #The environment variable needs to be exactly PURPLE_AIR_API_KEY to match the arguments of the get_sensors_data() function used in Step 3. The code will most assuredly fail if this is not the case!
 cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script began executing.\n")
@@ -42,13 +43,11 @@ cat(
 ### 3.Fetch Live API metadata Timestamps and compare to metadata timestamps in database
 
 api_sensors_all <- get_sensors_data(x=as.integer(sensoridsvec), fields = c("last_seen"))
-
-updated_sensors <- c() 
-sensors_pulled_log<-c()
+updated_sensors<-c()
+date_threshold <- dbGetQuery(con, "SELECT DATEADD(day, -30, CAST(GETDATE() AS DATE))")
 
 for (i in sensoridsvec) {
   query1 <- dbGetQuery(con, "SELECT last_seen FROM Purpleair_sensor_information WHERE sensor_index = ?", params = list(i))
-  date_threshold <- dbGetQuery(con, "SELECT DATEADD(day, -30, CAST(GETDATE() AS DATE))")
   
   db_last_seen <- if(nrow(query1) > 0) query1$last_seen else NA
   
@@ -62,27 +61,20 @@ for (i in sensoridsvec) {
       
       query2 <- "UPDATE Purpleair_sensor_information SET last_seen = ? WHERE sensor_index = ?"
       
-      dbExecute(con, query2, params = list(as.character(api_last_seen), i))}
+      dbExecute(con, query2, params = list(as.character(api_last_seen), i))
       
-    if (db_last_seen >= date_threshold){
+      updated_sensors <- c(updated_sensors, i) 
+    }}
+  
+    if (api_last_seen < date_threshold){
       
-      query3 <- "UPDATE Purpleair_sensor_information SET sensor_activity_status= 'Active' WHERE sensor_index = ?"
+      query3 <- "UPDATE Purpleair_sensor_information SET sensor_activity_status= 'Inactive' WHERE sensor_index = ?"
       
       dbExecute(con, query3, params=list(i))
       
-      updated_sensors <- c(updated_sensors, i) 
-      sensors_pulled_log <- c(sensors_pulled_log, as.character(i))}
-    
-    if (db_last_seen < date_threshold){
+      } #Covers the case in which a sensor that was previously active stops reporting data for more than 30 days, to avoid pulling historical data for such sensors
       
-      query4 <- "UPDATE Purpleair_sensor_information SET sensor_activity_status= 'Inactive' WHERE sensor_index = ?"
-      dbExecute(con, query4, params=list(i))
-      
-      updated_sensors <- c(updated_sensors, i) 
-      sensors_pulled_log <- c(sensors_pulled_log, as.character(i))} #Covers the case in which a sensor that was previously active stops reporting data for more than 30 days, to avoid pulling historical data for such sensors)
-      
-    }
-  }
+    } 
 
 cat(
   format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -112,6 +104,7 @@ if (length(updated_sensors) > 0) {
     average='0', 
     fields=c('humidity', 'temperature', 'pressure', 'pm2.5_cf_1_a', 'pm2.5_cf_1_b', 'rssi')
   )
+
   
   cat(
     format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -138,7 +131,12 @@ if (length(updated_sensors) > 0) {
     nrow(update_clean)
     #Notice that I do not append the new historical data to Purpleair_air_history yet
     
-    sensor_list_string <- paste(sensors_pulled_log, collapse = ", ")
+    sensors_pulled_log<-c()
+    for (i in unique(update_clean$sensor_index)){
+      if(i %in% sensoridsvec){
+        sensors_pulled_log <- c(sensors_pulled_log, as.character(i)) 
+        sensor_list_string <- paste(sensors_pulled_log, collapse = ", ")}
+    }
     
     ###5. Add metadata about the new historical pulls to the trigger_pulls table
     
@@ -165,7 +163,7 @@ if (length(updated_sensors) > 0) {
     mutate(time_stamp=ymd_hms(time_stamp, tz="UTC"))%>%
     distinct(sensor_index, time_stamp, .keep_all=TRUE)
     
-# selects primary keys from update_clean_with_pull_id that aren't already in the database 
+#6. Upload new historical observations to the air_history table
     
     if (nrow(update_clean_with_pull_id) > 0){
       dbWriteTable(conn=con,
@@ -193,5 +191,4 @@ if (length(updated_sensors) > 0) {
   ###6. Disconnect cleanly
   dbDisconnect(con)
   cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "- Script finished executing and disconnected cleanly.\n")
-    
 
